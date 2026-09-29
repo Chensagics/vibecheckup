@@ -44,16 +44,19 @@ CRUNCH_START, CRUNCH_LEN = 138, 14
 
 # Grok CLI genuinely exposes no usage data (design section 2), so its events
 # carry no model and no usage -- the dashboard badges it as such.
-# Every id here resolves against wcstats/prices.json by longest-prefix match;
-# the dated haiku id is deliberate, so the demo exercises that resolution.
+# Every id here resolves against wcstats/prices.json by longest-prefix match.
+# Three of them are deliberately awkward, so the demo exercises resolution
+# rather than a row of exact hits: a dated haiku id, a Codex variant the rate
+# card does not list (gpt-5.2-codex bills at gpt-5.2), and a preview-suffixed
+# Gemini id.
 MODELS = {
     "claude_code": [
         ("claude-sonnet-5", 6),
         ("claude-opus-5", 3),
         ("claude-haiku-4-5-20251001", 2),
     ],
-    "codex": [("gpt-5.3-codex", 7), ("gpt-5.2", 3)],
-    "gemini_cli": [("gemini-3-pro", 6), ("gemini-2.5-flash", 4)],
+    "codex": [("gpt-5.3-codex", 7), ("gpt-5.2-codex", 3)],
+    "gemini_cli": [("gemini-3.1-pro-preview", 6), ("gemini-2.5-flash", 4)],
     "grok": [],
 }
 

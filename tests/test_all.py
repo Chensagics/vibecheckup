@@ -924,18 +924,49 @@ class TestPricing(unittest.TestCase):
         self.prices = load_prices()
 
     def test_longest_prefix_wins(self):
-        self.assertEqual(match_price("gpt-5.4-mini-2026-01-01", self.prices)["pattern"],
-                         "gpt-5.4-mini")
-        self.assertEqual(match_price("gpt-5.6-terra", self.prices)["pattern"],
-                         "gpt-5.6-terra")
-        self.assertEqual(match_price("claude-haiku-4-5-20251001", self.prices)["pattern"],
-                         "claude-haiku-4-5")
+        """A dated, codenamed or effort-suffixed id resolves to its family --
+        and never to a shorter family that happens to share the prefix."""
+        for model, pattern in (
+                ("gpt-5.4-mini-2026-01-01", "gpt-5.4-mini"),
+                ("gpt-5.6-terra", "gpt-5.6-terra"),
+                ("claude-haiku-4-5-20251001", "claude-haiku-4-5"),
+                # Codex ships variants the rate card never lists; they bill at
+                # the base model's rate, which is what falling through gets.
+                ("gpt-5.2-codex", "gpt-5.2"),
+                # Opus 5.5 is cheaper than Opus 5, so "starts with opus-5" is
+                # the wrong answer, not a close-enough one.
+                ("claude-opus-5-5", "claude-opus-5-5"),
+                ("claude-opus-5-5[1m]", "claude-opus-5-5"),
+                # Fable 5.1 shares input and output with Fable 5 and differs
+                # only on cache reads -- 4x, and cache reads are most tokens.
+                ("claude-fable-5-1", "claude-fable-5-1"),
+                # Antigravity decorates the id with the effort it ran at.
+                ("gemini-3.6-flash-high", "gemini-3.6-flash"),
+                ("gemini-3.1-pro-low", "gemini-3.1-pro"),
+                ("claude-opus-4-6-thinking", "claude-opus-4-6"),
+                ("grok-4.6-build", "grok-4.6"),
+                ("o3-mini", "o3-mini"),
+                ("grok-4.20-0309-reasoning", "grok-4.20")):
+            got = match_price(model, self.prices)
+            self.assertIsNotNone(got, model)
+            self.assertEqual(got["pattern"], pattern, model)
 
     def test_unknown_model_costs_null_never_zero(self):
         self.assertIsNone(match_price("llama-9-turbo", self.prices))
         self.assertIsNone(event_cost({"input": 1_000_000}, "llama-9-turbo",
                                      "codex", self.prices))
         self.assertIsNone(event_cost({"input": 1}, None, "codex", self.prices))
+
+    def test_a_vendors_next_model_lands_on_the_family_fallback(self):
+        """The table is a snapshot and models ship faster than it is edited.
+        A Claude nobody has priced yet costs the current generation's rate,
+        flagged `inferred`, rather than dropping out of the total."""
+        for model, pattern in (("claude-opus-6", "claude-opus"),
+                               ("claude-sonnet-6", "claude-sonnet"),
+                               ("claude-haiku-6", "claude-haiku")):
+            row = match_price(model, self.prices)
+            self.assertEqual(row["pattern"], pattern, model)
+            self.assertEqual(row["basis"], "inferred", model)
 
     def test_anthropic_buckets_are_disjoint(self):
         # opus 5: $5 in / $25 out / $0.50 cache read / $6.25 cache write.
@@ -946,35 +977,72 @@ class TestPricing(unittest.TestCase):
 
     def test_subset_cache_providers_use_the_cached_input_rate(self):
         """Codex and Gemini discount a subset of input rather than billing a
-        separate cache bucket, so the cached tokens take `cached_input`."""
+        separate cache bucket, so the cached tokens take `cached_input`.
+
+        gpt-5.6-terra is $2 in / $12 out / $0.20 cached. It also carries a
+        cache-write rate -- OpenAI charges to populate a cache on its newer
+        families -- but Codex's logs report no cache-write tokens, so the
+        bucket is exercised here at zero to pin which rate reads which field.
+        """
         row = match_price("gpt-5.6-terra", self.prices)
-        self.assertEqual(row["cache_write"], 0.0)
+        self.assertEqual(row["cached_input"], 0.20)
         cost = event_cost({"input": 1_000_000, "cache_read": 1_000_000,
-                           "output": 1_000_000}, "gpt-5.6-terra", "codex",
-                          self.prices)
-        self.assertAlmostEqual(cost, 1.25 + 0.125 + 10.0, places=6)
+                           "cache_write": 0, "output": 1_000_000},
+                          "gpt-5.6-terra", "codex", self.prices)
+        self.assertAlmostEqual(cost, 2.0 + 0.20 + 12.0, places=6)
 
     def test_half_a_million_tokens_is_half_the_rate(self):
+        # Sonnet 5 input is $2/MTok: the introductory rate became the standard
+        # one on 2026-09-01 instead of rising to $3.
         self.assertAlmostEqual(
             event_cost({"input": 500_000}, "claude-sonnet-5", "claude_code",
-                       self.prices), 1.5, places=6)
+                       self.prices), 1.0, places=6)
 
     def test_every_locally_observed_model_is_priced(self):
-        """The ids this machine's logs actually contain, from a full scan."""
-        for m in ("claude-opus-5", "claude-fable-5", "claude-sonnet-5",
-                  "claude-haiku-4-5-20251001",
+        """Every id a full scan of this machine's logs turned up, across all
+        six sources -- including the ones only Antigravity and Grok emit,
+        which carry no usage today but would be billed if that changed."""
+        for m in ("claude-opus-5", "claude-opus-5-5", "claude-fable-5",
+                  "claude-fable-5-1", "claude-sonnet-5",
+                  "claude-haiku-4-5-20251001", "claude-opus-4-6-thinking",
+                  "gpt-6-astra",
                   "gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.6-luna", "gpt-5.5",
                   "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex", "gpt-5.2-codex",
                   "gpt-5.2", "gpt-5.1-codex-mini", "codex-auto-review",
-                  "gemini-2.5-pro", "gemini-2.5-flash"):
+                  "gemini-2.5-pro", "gemini-2.5-flash", "gemini-3-flash-agent",
+                  "gemini-3.1-pro-low", "gemini-3.5-flash-extra-low",
+                  "gemini-3.6-flash-high", "gemini-3.1-flash-image",
+                  "grok-4.6-build", "grok-4.5-build", "grok-4.6", "grok-4.5"):
             self.assertIsNotNone(match_price(m, self.prices), m)
 
     def test_price_rows_are_complete(self):
+        seen = set()
         for row in self.prices:
             for k in ("input", "output", "cache_read", "cache_write",
                       "cached_input"):
                 self.assertIsInstance(row.get(k), (int, float),
                                       f"{row['pattern']} missing {k}")
+                self.assertGreaterEqual(row[k], 0.0, row["pattern"])
+            self.assertIn(row.get("source"),
+                          ("anthropic", "openai", "google", "xai"),
+                          row["pattern"])
+            self.assertIn(row.get("basis"), ("published", "inferred"),
+                          row["pattern"])
+            self.assertNotIn(row["pattern"], seen, "duplicate pattern")
+            seen.add(row["pattern"])
+
+    def test_every_inferred_rate_says_why(self):
+        """A guess wearing a dollar sign has to admit it is one. Every row
+        marked `inferred` is named in the file's own `inferred_why`."""
+        with open(os.path.join(ROOT, "wcstats", "prices.json"),
+                  encoding="utf-8") as fh:
+            doc = json.load(fh)
+        why = " ".join(doc["inferred_why"])
+        for row in self.prices:
+            if row["basis"] == "inferred":
+                self.assertIn(row["pattern"], why, row["pattern"])
+        self.assertEqual(sorted(doc["sources"]),
+                         ["anthropic", "google", "openai", "xai"])
 
 
 class TestSpendAggregation(unittest.TestCase):
@@ -991,6 +1059,25 @@ class TestSpendAggregation(unittest.TestCase):
         self.assertEqual(out["unpriced_models"], ["mystery-1"])
         self.assertIsNone(out["by_model"][0]["cost"])
         self.assertEqual(out["total_tokens"], 1_000_000)
+
+    def test_unpriced_tokens_measure_the_gap_not_just_name_it(self):
+        """One unrecognized model can be a rounding error or most of the bill.
+        The count is what tells the two apart."""
+        s = Spend()
+        s.add(self._ev(usage={"input": 1_000}))
+        s.add(self._ev(model="mystery-1", usage={"input": 900, "output": 100}))
+        out = s.render()
+        self.assertEqual(out["unpriced_tokens"], 1_000)
+        self.assertEqual(out["total_tokens"], 2_000)
+        # The priced half still bills, and the unpriced half still counts.
+        self.assertGreater(out["total_cost"], 0.0)
+
+    def test_no_unpriced_tokens_when_everything_resolves(self):
+        s = Spend()
+        s.add(self._ev(usage={"input": 1_000}))
+        out = s.render()
+        self.assertEqual(out["unpriced_models"], [])
+        self.assertEqual(out["unpriced_tokens"], 0)
 
     def test_tools_without_usage_derived_from_the_data(self):
         s = Spend()

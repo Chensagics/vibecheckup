@@ -1108,6 +1108,12 @@ function renderSpend(){
     .sort((a,b) => (b.cost||0) - (a.cost||0));
   const noUsage = ((sp && sp.tools_without_usage) || []);
   const unpriced = ((sp && sp.unpriced_models) || []);
+  // The analyzer files usage whose source named no model under the literal
+  // id "unknown". Printed raw it reads like a parse failure, so it is spelled
+  // out as the absence it is -- Cursor, for one, stamps a token count on a
+  // message and records its "Auto" setting instead of what ran.
+  const UNNAMED = 'unknown';
+  const spModelName = m => (!m || m === UNNAMED) ? '(unnamed model)' : m;
 
   const mix = {input:0, output:0, cache_read:0, cache_write:0};
   models.forEach(m => { for (const k in mix) mix[k] += Number(m[k])||0; });
@@ -1231,7 +1237,7 @@ function renderSpend(){
       if (m.cache_read) bits.push('cache read ' + spTok(m.cache_read));
       if (m.cache_write) bits.push('cache write ' + spTok(m.cache_write));
       return {
-        name: m.model || '(unnamed model)',
+        name: spModelName(m.model),
         sub: m.tool ? (TOOL_LABEL[m.tool]||m.tool) : '',
         cost: m.cost == null ? null : (Number(m.cost)||0),
         badge: m.cost == null ? 'unpriced' : '',
@@ -1248,9 +1254,14 @@ function renderSpend(){
   }
   if (unpriced.length)
     mc.appendChild(el('p','sp-foot',
-      'No rate in the price table for ' +
-      esc(spAnd(unpriced.map(String))) +
-      ' — their tokens are counted, their cost is left out rather than guessed at.'));
+      unpriced.every(m => m === UNNAMED)
+        ? 'Some tokens arrive with no model name attached, so there is nothing '
+          + 'to look up. They are counted above and left uncosted rather than '
+          + 'guessed at.'
+        : 'No rate in the price table for '
+          + esc(spAnd(unpriced.map(spModelName)))
+          + ' — their tokens are counted, their cost is left out rather than '
+          + 'guessed at.'));
   pair.appendChild(mc);
 
   const tc = el('div','card');

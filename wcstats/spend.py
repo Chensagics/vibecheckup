@@ -118,6 +118,7 @@ class Spend:
         self.tools_seen = set()
         self.tools_with_usage = set()
         self.unpriced = set()
+        self.unpriced_tokens = 0
         self.totals = Counter()
         self.total_cost = 0.0
         self.events = 0
@@ -139,6 +140,10 @@ class Spend:
         priced = cost is not None
         if not priced:
             self.unpriced.add(model)
+            # How far short the headline total falls. Naming the model is not
+            # enough on its own: one unpriced model can be a rounding error or
+            # most of the bill, and only the token count says which.
+            self.unpriced_tokens += tokens
             cost = 0.0
 
         self.events += 1
@@ -210,6 +215,7 @@ class Spend:
             "by_tool": tools[:MAX_TOOLS],
             "cache_hit_rate": self.cache_hit_rate(),
             "unpriced_models": sorted(self.unpriced),
+            "unpriced_tokens": self.unpriced_tokens,
             # Derived, not declared: any source that produced events but never
             # a token count. TOOLS_WITHOUT_USAGE is the documented expectation,
             # and a new name showing up here means an upstream format changed.

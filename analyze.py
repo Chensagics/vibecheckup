@@ -693,9 +693,15 @@ def main():
         print(f"  no usage data: {', '.join(sp['tools_without_usage'])}")
     if sp["unpriced_models"]:
         # Loud on purpose: these carry real tokens at an unknown rate, so the
-        # headline total is an undercount until the price table catches up.
+        # headline total is an undercount until the price table catches up --
+        # and models ship faster than the table gets edited. Say how much is
+        # missing and where the fix goes, not just which id was unrecognized.
         print(f"  UNPRICED MODELS (cost reported as null): "
               f"{', '.join(sp['unpriced_models'])}")
+        print(f"                 {sp['unpriced_tokens']:,} tokens carry no "
+              f"rate, so the total above is short by whatever they cost.")
+        print(f"                 Add a row to wcstats/prices.json — patterns "
+              f"match the head of the model id.")
     w = wrapped_section
     print(f"wrapped          {w['words_to_ai']:,} words to AI, "
           f"{w['longest_streak_days']}-day streak, peak {w['peak_hour']:02d}:00 "

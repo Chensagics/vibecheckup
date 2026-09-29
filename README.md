@@ -322,12 +322,24 @@ numbers as a relative signal (which days, models and tools are heavy), never as
 what you owe.
 
 Rates live in [`wcstats/prices.json`](wcstats/prices.json), one line per model
-pattern, matched as a prefix so dated and codenamed variants resolve to their
-family. Anthropic rates are published list prices; the OpenAI, Google and xAI
-entries are explicitly labelled `ESTIMATE` where a codename has no published
-rate card. A model that matches nothing is reported as **unpriced with a null
-cost — never silently zeroed**. Rates change: PRs against that file are welcome
-and are the cheapest possible contribution.
+pattern, matched as a prefix so that dated, codenamed and effort-suffixed
+variants resolve to their family — `gpt-5.2-codex` bills at `gpt-5.2`,
+`gemini-3.6-flash-high` at `gemini-3.6-flash`, `claude-opus-4-6-thinking` at
+`claude-opus-4-6`. Longest pattern wins, so a cheaper point release is never
+swallowed by its own family: Opus 5.5 does not bill at Opus 5's rate.
+
+Every row carries a `basis`. **`published`** means copied from the provider's
+own rate card, dated in the file's `sources`. **`inferred`** means the model is
+real but its rate is not (Codex's internal `codex-auto-review`, a Claude
+released after the file was last edited); a sibling's rate stands in, and the
+file says which and why in `inferred_why`. A model that matches *nothing* is
+reported as **unpriced with a null cost — never silently zeroed**, and the
+analyze step prints how many tokens fell through, because one unrecognized id
+can be a rounding error or most of the bill.
+
+Rates change and models ship constantly. PRs against that file are welcome and
+are the cheapest possible contribution — it is a flat list and adding a line
+needs nothing else.
 
 ## Sources
 
@@ -410,7 +422,10 @@ Adapters normalise `input` to be cache-exclusive, so the buckets are disjoint
 and simply add; only the *rate* differs by provider. Anthropic bills cache reads
 and cache writes as their own lines, while OpenAI/Google-style `cached` input is
 a discounted subset of input and is billed at the `cached_input` rate.
-Reasoning and thinking tokens price as output. Codex reports `total_token_usage`
+Reasoning and thinking tokens price as output. Prices are the standard tier
+throughout: no batch or flex discount, no priority or fast-mode premium, and no
+long-context surcharge for the providers that raise the rate past 200k–272k
+input tokens. Codex reports `total_token_usage`
 cumulatively per session and re-emits it on idle, so per-turn usage is recovered
 by differencing consecutive snapshots — a repeat differences to zero. Summing
 instead overcounted a long multi-hour rollout by about a third. That trap is
