@@ -2,14 +2,17 @@
 # vibecheckup — one command from a fresh machine to an open dashboard.
 #
 #   From a checkout:   ./vibecheckup.sh [--demo] [--scrub] [--tool X] [--limit N]
-#                                       [--no-open]
+#                                       [--no-open] [--offline]
 #   One-liner:         curl -fsSL <raw-url>/vibecheckup.sh | sh
 #
 # Reads the AI coding-session logs already on this machine, analyzes them, and
 # opens a single self-contained dashboard.html. Python 3 is the only
 # requirement; nothing is installed and nothing is uploaded. Re-running simply
-# refreshes. Local modes make no network calls at all -- the one exception is
-# the curl bootstrap below, which downloads this repo when there is no checkout.
+# refreshes. Two things touch the network, and neither sends anything about
+# you: the curl bootstrap below, which downloads this repo when there is no
+# checkout, and analyze.py's GET of the public LiteLLM price list, so models
+# released after this repo was last edited still get a price (--offline skips
+# it; --demo never makes it).
 set -eu
 
 # Must match the public GitHub repo (owner/name) that serves this script.
@@ -36,9 +39,12 @@ Options:
                     claude_code, codex, grok, gemini_cli, antigravity, cursor
   --limit N         cap files per source (quick smoke run)
   --no-open         build the dashboard but do not open a browser
+  --offline         do not download current model prices; use the last cached
+                    copy, or the bundled table (also: VIBECHECKUP_OFFLINE=1)
   -h, --help        this message
 
-Everything runs locally. Re-run any time to refresh.
+Everything runs locally. The one request a run makes is a plain GET of a public
+model-price list; it carries nothing about you. Re-run any time to refresh.
 dashboard.html holds your project names and error text -- keep it private, and
 share the --scrub copy instead.
 EOF
@@ -148,6 +154,7 @@ ROOT="$SELF_DIR"
 DEMO=0
 FORCE=0
 OPEN=1
+OFFLINE=0
 SCRUB=0
 LIMIT=""
 TOOLS=""
@@ -169,6 +176,7 @@ while [ $# -gt 0 ]; do
     --force|-f) FORCE=1 ;;
     --scrub)    SCRUB=1 ;;
     --no-open)  OPEN=0 ;;
+    --offline)  OFFLINE=1 ;;
     --tool)     need_value --tool "$#"; shift; add_tool "$1" ;;
     --tool=*)   add_tool "${1#--tool=}" ;;
     --limit)    need_value --limit "$#"; shift; LIMIT="$1" ;;
@@ -231,7 +239,15 @@ else
     python3 "$ROOT/ingest.py" "$@"
 fi
 
-stage "analyze (events -> data/stats.json)" python3 "$ROOT/analyze.py"
+# The synthetic corpus is priced from the bundled table alone -- no download,
+# no cached copy -- so a demo is the same page on every machine.
+if [ "$DEMO" = "1" ]; then
+  stage "analyze (events -> data/stats.json)" python3 "$ROOT/analyze.py" --bundled-prices
+elif [ "$OFFLINE" = "1" ]; then
+  stage "analyze (events -> data/stats.json)" python3 "$ROOT/analyze.py" --offline
+else
+  stage "analyze (events -> data/stats.json)" python3 "$ROOT/analyze.py"
+fi
 
 DASH="$ROOT/dashboard.html"
 SHARE="$ROOT/dashboard-shareable.html"

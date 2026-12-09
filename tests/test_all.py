@@ -1261,15 +1261,17 @@ class TestStatsContract(unittest.TestCase):
         s = self.S["spend"]
         for k in ("currency", "estimates_note", "total_cost", "total_tokens",
                   "by_day", "by_model", "by_tool", "cache_hit_rate",
-                  "unpriced_models", "tools_without_usage"):
+                  "unpriced_models", "tools_without_usage", "prices"):
             self.assertIn(k, s)
         self.assertEqual(s["currency"], "USD")
+        self.assertIn(s["prices"]["source"], ("live", "cached", "bundled"))
         for row in s["by_day"]:
             self.assertEqual(set(row), {"date", "cost", "tokens"})
             self.assertRegex(row["date"], r"^\d{4}-\d{2}-\d{2}$")
         for row in s["by_model"]:
-            self.assertEqual(set(row), {"model", "tool", "cost", "input",
+            self.assertEqual(set(row), {"model", "tool", "cost", "basis", "input",
                                         "output", "cache_read", "cache_write"})
+            self.assertIn(row["basis"], ("feed", "published", "inferred", None))
         for row in s["by_tool"]:
             self.assertEqual(set(row), {"tool", "cost", "tokens", "sessions"})
         self.assertLessEqual(s["cache_hit_rate"], 1.0)

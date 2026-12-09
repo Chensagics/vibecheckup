@@ -1,5 +1,6 @@
 {
   "unit": "USD per 1,000,000 tokens",
+  "updated": "2026-09-29",
   "note": "List prices, not a bill. Patterns are matched as prefixes against the model id; the longest matching pattern wins, so a dated, codenamed or effort-suffixed variant resolves to its family (gpt-5.2-codex -> gpt-5.2, gemini-3.6-flash-high -> gemini-3.6-flash). An id that matches nothing is reported as unpriced with a null cost -- never silently zeroed. Rates are the standard tier: no batch or flex discount, no priority or fast-mode premium, and no long-context surcharge for the providers that raise the rate past 200k-272k input tokens.",
   "fields": {
     "input": "uncached input tokens",
@@ -7,7 +8,7 @@
     "cache_read": "Anthropic-style cache reads, billed as a separate bucket from input",
     "cache_write": "Anthropic-style cache writes (5-minute TTL); 0 where the provider does not charge to populate a cache",
     "cached_input": "OpenAI/Google-style cached input, which is a discounted SUBSET of input rather than a separate bucket",
-    "basis": "\"published\" -- copied from the provider's own rate card on the date in `sources`. \"inferred\" -- the model is real but its rate is not published, so a sibling's rate stands in. Inferred rows are a guess wearing a dollar sign; they are listed in `inferred_why`."
+    "basis": "\"published\" -- copied from the provider's own rate card on the date in `sources`. \"inferred\" -- the model is real but its rate is not published, so a sibling's rate stands in. Inferred rows are a guess wearing a dollar sign; they are listed in `inferred_why`. Rows fetched at run time from the LiteLLM feed (wcstats/pricefeed.py) carry \"feed\"; they never appear in this file."
   },
   "sources": {
     "anthropic": "platform.claude.com/docs/en/about-claude/pricing, read 2026-09-29",

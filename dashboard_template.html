@@ -1098,6 +1098,24 @@ function spRows(items){
   return box;
 }
 
+// Which rate table priced this page: fetched on the run, a cached copy, or
+// only the table bundled with the repo (which misses newer models).
+function spPriceSource(p){
+  if (!p || !p.source) return '';
+  const day = t => t ? esc(String(t).slice(0,10)) : 'an earlier run';
+  const feed = esc(p.feed || 'LiteLLM');
+  const bundled = 'the table bundled with vibecheckup' +
+    (p.bundled_updated ? ' (' + esc(p.bundled_updated) + ')' : '');
+  if (p.source === 'live')
+    return 'Rates: the ' + feed + ' public price list, fetched ' + day(p.fetched_at) +
+      ', with ' + bundled + ' for models it does not list.';
+  if (p.source === 'cached')
+    return 'Rates: a copy of the ' + feed + ' price list saved ' + day(p.fetched_at) +
+      ' (this run could not download a fresh one), then ' + bundled + '.';
+  return 'Rates: ' + bundled + ' only — this run did not download current ' +
+    'prices, so models released since may show as unpriced.';
+}
+
 function renderSpend(){
   const root = document.getElementById('v-spend'); root.innerHTML = '';
   const sp = S.spend;
@@ -1206,6 +1224,8 @@ function renderSpend(){
     'per-token pricing applied to the usage recorded in your logs. On a ' +
     'subscription your real cost is the flat fee — read these as a relative ' +
     'signal of where the tokens went, never as an invoice.'));
+  const priceNote = spPriceSource(sp.prices);
+  if (priceNote) head.appendChild(el('p','sp-foot', priceNote));
   root.appendChild(head);
 
   /* --- cost per day --- */
@@ -1240,7 +1260,8 @@ function renderSpend(){
         name: spModelName(m.model),
         sub: m.tool ? (TOOL_LABEL[m.tool]||m.tool) : '',
         cost: m.cost == null ? null : (Number(m.cost)||0),
-        badge: m.cost == null ? 'unpriced' : '',
+        badge: m.cost == null ? 'unpriced'
+             : m.basis === 'inferred' ? 'estimated rate' : '',
         color: cssv('--ink-3'),
         dim: Math.max(0.5, 1 - i*0.05),
         detail: bits.join(' · ')

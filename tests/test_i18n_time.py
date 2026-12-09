@@ -25,6 +25,9 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+# analyze.py downloads current model prices unless told not to; the suite
+# runs on fixtures alone, so every analyze.py it spawns stays offline.
+os.environ["VIBECHECKUP_OFFLINE"] = "1"
 sys.path.insert(0, ROOT)
 
 from analyze import local_stamp, vocab_path  # noqa: E402

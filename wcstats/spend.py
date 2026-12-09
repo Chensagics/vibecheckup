@@ -107,12 +107,16 @@ def local_date(ts):
 class Spend:
     """Accumulates the `spend` section of stats.json, one event at a time."""
 
-    def __init__(self, prices=None):
+    def __init__(self, prices=None, price_info=None):
         self.prices = load_prices() if prices is None else prices
+        # Where the rates came from (wcstats.pricefeed.resolve_prices), carried
+        # through to the dashboard so a reader can tell a live rate from a guess.
+        self.price_info = price_info
         self.by_day = defaultdict(lambda: {"cost": 0.0, "tokens": 0})
         self.by_model = defaultdict(Counter)      # (model, tool) -> token counts
         self.model_cost = defaultdict(float)
         self.model_priced = {}                    # (model, tool) -> bool
+        self.model_basis = {}                     # (model, tool) -> row basis
         self.by_tool = defaultdict(lambda: {"cost": 0.0, "tokens": 0})
         self.tool_sessions = defaultdict(set)
         self.tools_seen = set()
@@ -137,6 +141,7 @@ class Spend:
 
         model = ev.get("model") or "unknown"
         cost = event_cost(counts, ev.get("model"), tool, self.prices)
+        row = match_price(ev.get("model"), self.prices) if cost is not None else None
         priced = cost is not None
         if not priced:
             self.unpriced.add(model)
@@ -155,6 +160,7 @@ class Spend:
         self.by_model[key].update(counts)
         self.model_cost[key] += cost
         self.model_priced[key] = priced
+        self.model_basis[key] = row.get("basis") if row else None
 
         t = self.by_tool[tool]
         t["cost"] += cost
@@ -190,6 +196,9 @@ class Spend:
                 "model": model, "tool": tool,
                 "cost": (round(self.model_cost[(model, tool)], 4)
                          if self.model_priced[(model, tool)] else None),
+                # "feed" / "published" / "inferred", or None when unpriced:
+                # an inferred rate is a sibling's, and the page says so.
+                "basis": self.model_basis.get((model, tool)),
                 "input": c["input"], "output": c["output"],
                 "cache_read": c["cache_read"], "cache_write": c["cache_write"],
             })
@@ -224,4 +233,5 @@ class Spend:
             # guard a missing key to draw a zeroed KPI tile.
             "tokens": {k: self.totals[k] for k in USAGE_KEYS},
             "events": self.events,
+            "prices": self.price_info,
         }

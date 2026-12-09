@@ -35,6 +35,7 @@ from wcstats.clean import (BRANCH_MODES, LABEL_PLACEHOLDER,  # noqa: E402
 from wcstats.facets import (Facets, capped, error_signature,  # noqa: E402
                            RE_EXT, SHELL_SUBCMD)
 from wcstats.score import log_odds, top_n, trends  # noqa: E402
+from wcstats.pricefeed import FEED_URL, resolve_prices  # noqa: E402
 from wcstats.spend import Spend, local_date  # noqa: E402
 from wcstats.tokenize import (discourse_ngrams, phrase_candidates, shingle_key,  # noqa: E402
                               tokens)
@@ -51,6 +52,9 @@ VOCAB_NAME = "vocab.json"
 # the sessions ran on. Optional: everything in it can be recovered here except
 # the git remotes, so an old corpus still gets redacted.
 REDACT_NAME = "redact.json"
+# The last price feed that downloaded cleanly, so an offline run still prices
+# yesterday's new model. Beside --out for the same reason as the vocab sidecar.
+PRICE_CACHE_NAME = "prices-live.json"
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 # 2: events carry model/usage; stats.json gains "spend" and "wrapped".
 SCHEMA_VERSION = 2
@@ -344,6 +348,23 @@ def gate_vocab(bucket, redactor, projects, floor=VOCAB_MIN_COUNT,
     }, report
 
 
+def format_price_source(info):
+    """One line of the run report: which prices this run used, and how fresh."""
+    if not info:
+        return "  prices         bundled wcstats/prices.json"
+    bundled = f"bundled table (updated {info.get('bundled_updated') or 'unknown'})"
+    feed = f"{info.get('feed')} feed, {info.get('feed_models', 0)} models"
+    src = info.get("source")
+    if src == "live":
+        return f"  prices         live: {feed}, fetched now, over the {bundled}"
+    why = info.get("error") or "unknown error"
+    if src == "cached":
+        return (f"  prices         cached: {feed} from {info.get('fetched_at')}, over the "
+                f"{bundled}\n                 (download skipped: {why})")
+    return (f"  prices         {bundled} only -- new models may be unpriced"
+            f"\n                 (download skipped: {why}; feed: {FEED_URL})")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--in", dest="inp", default=IN)
@@ -360,6 +381,14 @@ def main():
                          "'full' also masks the bare name (default), "
                          "'decorated' only worktree-<branch> spellings, "
                          "'off' neither")
+    ap.add_argument("--offline", action="store_true",
+                    help="do not download current model prices; use the last "
+                         "cached copy or the bundled wcstats/prices.json "
+                         "(also: VIBECHECKUP_OFFLINE=1)")
+    ap.add_argument("--bundled-prices", action="store_true",
+                    help="price from wcstats/prices.json alone -- no download "
+                         "and no cached copy, so the result is reproducible "
+                         "(what --demo uses)")
     args = ap.parse_args()
     vocab_out = args.vocab or vocab_path(args.out)
 
@@ -387,7 +416,11 @@ def main():
     session_last = {}
     project_tool = defaultdict(Counter)
     month_user = defaultdict(Counter)
-    spend = Spend()
+    prices, price_info = resolve_prices(
+        None if args.bundled_prices else
+        os.path.join(os.path.dirname(os.path.abspath(args.out)), PRICE_CACHE_NAME),
+        offline=True if args.offline else None)
+    spend = Spend(prices, price_info)
     wrapped = Wrapped()
     wrapped_seen = set()
     # Discourse n-grams per side, for the model's-voice slide. The PMI
@@ -691,6 +724,7 @@ def main():
               f"{row['tokens']:>14,} tokens  {row['sessions']:>5} sessions")
     if sp["tools_without_usage"]:
         print(f"  no usage data: {', '.join(sp['tools_without_usage'])}")
+    print(format_price_source(sp.get("prices")))
     if sp["unpriced_models"]:
         # Loud on purpose: these carry real tokens at an unknown rate, so the
         # headline total is an undercount until the price table catches up --
@@ -700,8 +734,16 @@ def main():
               f"{', '.join(sp['unpriced_models'])}")
         print(f"                 {sp['unpriced_tokens']:,} tokens carry no "
               f"rate, so the total above is short by whatever they cost.")
-        print(f"                 Add a row to wcstats/prices.json — patterns "
-              f"match the head of the model id.")
+        named = [m for m in sp["unpriced_models"] if m != "unknown"]
+        live = (sp.get("prices") or {}).get("source") == "live"
+        if "unknown" in sp["unpriced_models"]:
+            print("                 'unknown' is usage logged with no model name "
+                  "(Cursor's Auto does this); there is no rate to look up.")
+        if named:
+            print("                 " + (
+                "Not in today's price feed either. Add a row to "
+                if live else "A run with network access may price them; or add a row to ")
+                + "wcstats/prices.json — patterns match the head of the model id.")
     w = wrapped_section
     print(f"wrapped          {w['words_to_ai']:,} words to AI, "
           f"{w['longest_streak_days']}-day streak, peak {w['peak_hour']:02d}:00 "

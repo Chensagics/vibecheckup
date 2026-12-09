@@ -161,6 +161,7 @@ If you fork or rename, override the source with `VIBECHECKUP_REPO=owner/name`
 | `--tool NAME` | Limit ingest to one source; repeatable. `claude_code`, `codex`, `grok`, `gemini_cli`, `antigravity`, `cursor`. |
 | `--limit N` | Cap files per source — a quick smoke run. |
 | `--no-open` | Build the dashboard but don't open a browser. |
+| `--offline` | Skip the price download; use the last saved copy, or the bundled table. `VIBECHECKUP_OFFLINE=1` does the same. |
 | `-h`, `--help` | Usage. Answered before anything is downloaded, so `curl … \| sh -s -- --help` costs nothing. |
 
 Environment: `VIBECHECKUP_REPO` / `VIBECHECKUP_BRANCH` (what the one-liner fetches)
@@ -185,10 +186,15 @@ environment.
 ## Privacy
 
 **Everything runs locally: nothing this tool does sends your session data
-anywhere.** The pipeline makes no network calls at all: `ingest.py`,
-`analyze.py` and `build_dashboard.py` only read files and write files, and the
-dashboard opens over `file://`. The one network call in the project is the
-`curl` bootstrap above, which downloads this repo when there is no checkout.
+anywhere.** `ingest.py` and `build_dashboard.py` only read and write files, and
+the dashboard opens over `file://`. A run makes one network request:
+`analyze.py` downloads LiteLLM's public model-price list (see
+[Costs](#costs-are-estimates-not-a-bill)) so a model released last week still
+gets a price. It is a plain GET with no query string and no cookies, and it
+carries nothing about you or your logs. Every machine sends the same request.
+`--offline` skips it, and `--demo` never makes it. The only other network call
+is the `curl` bootstrap above, which downloads this repo when there is no
+checkout.
 What leaves your machine is what you choose to send — a share card, a share
 copy, a `stats.json` handed to an agent — and the rest of this section is about
 making those choices with the facts in front of you.
@@ -321,14 +327,27 @@ billing API. On a subscription plan your real cost is the flat fee — read thes
 numbers as a relative signal (which days, models and tools are heavy), never as
 what you owe.
 
-Rates live in [`wcstats/prices.json`](wcstats/prices.json), one line per model
-pattern, matched as a prefix so that dated, codenamed and effort-suffixed
+**Rates are fetched fresh on every run.** `analyze.py` downloads
+[LiteLLM's public price list](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json),
+a community-maintained table that usually has a new model within days of its
+release. Only the first-party Anthropic, OpenAI, Google and xAI rows are used,
+not resellers like Bedrock or Azure. The run report and the Spend tab both say
+which prices were used. The last download that worked is saved to
+`data/prices-live.json`. When a fetch fails (offline, firewall, the feed changed
+shape), that copy stands in, and the bundled table below is the final fallback.
+So nobody has to edit this repo for a new model to be counted.
+
+Under the feed sits [`wcstats/prices.json`](wcstats/prices.json). It holds what
+the feed doesn't: retired models, Codex's internal ids, and the bare-family
+fallbacks. The feed wins wherever both list the same model. Rows are one line
+per model pattern, matched as a prefix so that dated, codenamed and effort-suffixed
 variants resolve to their family — `gpt-5.2-codex` bills at `gpt-5.2`,
 `gemini-3.6-flash-high` at `gemini-3.6-flash`, `claude-opus-4-6-thinking` at
 `claude-opus-4-6`. Longest pattern wins, so a cheaper point release is never
 swallowed by its own family: Opus 5.5 does not bill at Opus 5's rate.
 
-Every row carries a `basis`. **`published`** means copied from the provider's
+Every row carries a `basis`. **`feed`** means it came from the download.
+**`published`** means copied from the provider's
 own rate card, dated in the file's `sources`. **`inferred`** means the model is
 real but its rate is not (Codex's internal `codex-auto-review`, a Claude
 released after the file was last edited); a sibling's rate stands in, and the
@@ -337,9 +356,10 @@ reported as **unpriced with a null cost — never silently zeroed**, and the
 analyze step prints how many tokens fell through, because one unrecognized id
 can be a rounding error or most of the bill.
 
-Rates change and models ship constantly. PRs against that file are welcome and
-are the cheapest possible contribution — it is a flat list and adding a line
-needs nothing else.
+A model the feed hasn't caught up with yet falls back to its family's rate
+(marked *estimated rate* on the dashboard) or, failing that, to unpriced. If one
+stays unpriced, a PR adding a line to `prices.json` is the cheapest possible
+contribution.
 
 ## Sources
 
@@ -515,16 +535,18 @@ ingest.py  analyze.py  build_dashboard.py  dashboard_template.html
 adapters/   base.py protoscan.py claude_code.py codex.py grok.py
             gemini_cli.py antigravity.py cursor.py
 wcstats/    clean.py tokenize.py score.py facets.py spend.py wrapped.py
-            prices.json
+            pricefeed.py        live LiteLLM prices, layered over prices.json
+            prices.json         bundled fallback rates
 samples/    generate.py         deterministic synthetic corpus for --demo
-tests/      test_all.py test_bootstrap.py test_i18n_time.py test_projects.py
-            test_redaction.py test_scrub.py test_selfredact.py
-            test_snapshot.py test_vocab_gate.py test_wrapped_quality.py
+tests/      test_all.py test_bootstrap.py test_i18n_time.py test_pricefeed.py
+            test_projects.py test_redaction.py test_scrub.py
+            test_selfredact.py test_snapshot.py test_vocab_gate.py
+            test_wrapped_quality.py
             fixtures/
 snapshot.py                     keep a dated copy of a built dashboard
                                 (--scrub keeps the shareable one instead;
                                  --list flags copies built by older rules)
-data/       events.ndjson stats.json vocab.json redact.json
+data/       events.ndjson stats.json vocab.json redact.json prices-live.json
                                                     (generated, gitignored)
 dashboard.html                                      (generated, gitignored)
 dashboard-shareable.html        only with --scrub   (generated, gitignored)
