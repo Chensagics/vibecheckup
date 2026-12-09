@@ -17,6 +17,13 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         python: ['3.9', '3.11', '3.13']
+        # 3.9 is here for the python3 a bare Mac gets from the Command Line
+        # Tools, and the macOS job still runs it. setup-python has no 3.9 for
+        # Ubuntu 26.04, which ubuntu-latest became after 3.9 reached end of
+        # life, so that one cell can only fail at setup.
+        exclude:
+          - os: ubuntu-latest
+            python: '3.9'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
